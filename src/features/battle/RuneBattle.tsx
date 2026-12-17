@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { rulesFor, type Difficulty, type FateId, type Rules } from '../engine';
+import { clashRulesFor, rulesFor, type Difficulty, type EnemyDef, type FateId, type Rules } from '../engine';
 import { mountBattle, type BattleHandle, type BattleResult, type FigureFraming } from './controller';
 import { partyFor, type HeroId, type PartyOverrides } from './heroes';
 import vexaImg from './assets/vexa.webp';
@@ -15,10 +15,20 @@ export interface RuneBattleProps {
   enemyFigureHurt?: string;
   /** The scene behind the figure, blurred and darkened (default: enemyImage). */
   stageImage?: string;
+  /** A painting behind the whole fight (stage, board and party), sharp and top-aligned: its top shows behind the
+   * enemies, its dark lower part behind the board. Replaces the blurred stage scene. */
+  background?: string;
   /** Closer (her upper body, the default since 2026-11-25), full body, or auto (full body when the stage has room). */
   figureFraming?: FigureFraming;
   /** Her two wards (Ash and Hex) stand in front of her; false is the solo fight. Default true. */
   wards?: boolean;
+  /**
+   * 'clash': three enemies over the board, rune elements, every rune attacks (`docs/DESIGN.md`, Clash). Default
+   * 'classic', the approved Vexa fight. A host's own `rules` decide by their `clash` field instead.
+   */
+  mode?: 'classic' | 'clash';
+  /** Clash: the three enemies, left to right (default the Drowned, Vexa and Edda, `CLASH_ENEMIES`). */
+  enemies?: [EnemyDef, EnemyDef, EnemyDef];
   difficulty?: Difficulty;
   /** Every number, for a host that tunes the fight itself; wins over wards / difficulty. */
   rules?: Rules;
@@ -52,6 +62,9 @@ export interface RuneBattleProps {
   lightningChance?: number;
   /** The test buttons (charge the party, restart). */
   devTools?: boolean;
+  /** Clash: a small "Skip to boss" button during the first wave (2026-12-17, Hadar: "add a small skip button to get to
+   * boss fight"). */
+  skipToBoss?: boolean;
   /** No sound (follow the host's own sound setting). */
   muted?: boolean;
   /**
@@ -107,8 +120,11 @@ export function RuneBattle(props: RuneBattleProps) {
     enemyFigure,
     enemyFigureHurt,
     stageImage,
+    background,
     figureFraming = 'close',
     wards = true,
+    mode = 'classic',
+    enemies,
     difficulty = 'normal',
     rules,
     party,
@@ -129,6 +145,7 @@ export function RuneBattle(props: RuneBattleProps) {
     allowRetry = false,
     mustWin = false,
     devTools = false,
+    skipToBoss = false,
     muted = false,
   } = props;
   const hasContinue = !!props.onContinue;
@@ -138,8 +155,11 @@ export function RuneBattle(props: RuneBattleProps) {
     enemyFigure,
     enemyFigureHurt,
     stageImage,
+    background,
     figureFraming,
     wards,
+    mode,
+    enemies,
     difficulty,
     rules,
     party,
@@ -158,6 +178,7 @@ export function RuneBattle(props: RuneBattleProps) {
     allowRetry,
     mustWin,
     devTools,
+    skipToBoss,
     muted,
     hasContinue,
     ownArt: props.enemyImage !== undefined,
@@ -168,13 +189,18 @@ export function RuneBattle(props: RuneBattleProps) {
     if (!el) return;
     const s = JSON.parse(setup) as typeof props & { hasContinue: boolean; ownArt: boolean };
     const h = mountBattle(el, {
-      rules: s.rules ?? rulesFor({ wards: s.wards, difficulty: s.difficulty, enemyName: s.enemyName }),
+      rules:
+        s.rules ??
+        (s.mode === 'clash'
+          ? clashRulesFor({ difficulty: s.difficulty, enemies: s.enemies })
+          : rulesFor({ wards: s.wards, difficulty: s.difficulty, enemyName: s.enemyName })),
       heroes: partyFor(s.party, s.members),
       enemyName: s.enemyName!,
       enemyImage: s.enemyImage!,
       enemyFigure: s.enemyFigure,
       enemyFigureHurt: s.enemyFigureHurt,
       stageImage: s.stageImage,
+      background: s.background,
       // the enemy card shows the host's own art when it gave some, else the figure
       cardImage: s.ownArt && s.enemyFigure ? s.enemyImage : undefined,
       figureFraming: s.figureFraming,
@@ -187,6 +213,7 @@ export function RuneBattle(props: RuneBattleProps) {
       introTitle: s.introTitle!,
       introSub: s.introSub ?? `Fight ${s.enemyName}`,
       devTools: !!s.devTools,
+      skipToBoss: !!s.skipToBoss,
       muted: !!s.muted,
       d10Damage: s.d10Damage,
       d20Fates: s.d20Fates,
